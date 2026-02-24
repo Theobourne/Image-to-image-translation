@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 
-class CNNBlock(nn.Module):
+class DiscriminatorCNNBlock(nn.Module):
     def __init__(self, in_channels, out_channels, stride=2):
         super().__init__()
         self.conv = nn.Sequential(
@@ -27,7 +27,7 @@ class Discriminator(nn.Module):
             if (idx == last_idx): stride = 1 
             else: stride = 2
             layers.append(
-                CNNBlock(in_channels, feature, stride=stride)
+                DiscriminatorCNNBlock(in_channels, feature, stride=stride)
             )
             in_channels = feature
         layers.append(
