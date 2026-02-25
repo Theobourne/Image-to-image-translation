@@ -12,6 +12,7 @@ __pycache__/
 
 # Data & outputs
 maps/
+models/samples
 dataset/
 *.tar.gz
 results/
