@@ -1,1 +1,5 @@
-Pillow==10.3.0
+Pillow
+torch
+torchvision
+tqdm
+matplotlib
