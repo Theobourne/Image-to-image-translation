@@ -20,7 +20,7 @@ def load_checkpoint(checkpoint_dir, filename, model, optimizer, lr, device):
     """
     path = os.path.join(checkpoint_dir, filename)
     print(f"Loading checkpoint ← {path}")
-    checkpoint = torch.load(path, map_location=device)
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint["state_dict"])
     optimizer.load_state_dict(checkpoint["optimizer"])
 

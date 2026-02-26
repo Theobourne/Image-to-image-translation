@@ -32,7 +32,8 @@ OUTPUT_ROOT    = os.path.join(os.path.dirname(__file__), "..", "cycle_output")
 IMAGE_SIZE = 256
 NUM_WORKERS = 0  # Windows multiprocessing with DataLoader requires 0
 SAVE_MODEL = True
-LOAD_MODEL = False  # set True to resume training from a checkpoint
+LOAD_MODEL = True   # set True to resume training from a checkpoint
+START_EPOCH = 20    # set to the last completed epoch when resuming, 0 for fresh start
 CHECKPOINT_DIR = os.path.join(OUTPUT_ROOT, "checkpoints")
 SAMPLE_DIR     = os.path.join(OUTPUT_ROOT, "samples")
 LOSS_PLOT_PATH = os.path.join(OUTPUT_ROOT, "loss_plot.png")
@@ -230,10 +231,10 @@ def main():
 
     # ── Load checkpoints if resuming ───────────────────────────────────────────
     if LOAD_MODEL:
-        load_checkpoint(CHECKPOINT_DIR, "gen_admin.pth",  Generator_Admisintative, optimizer_Generator,     LEARNING_RATE, DEVICE)
-        load_checkpoint(CHECKPOINT_DIR, "gen_sat.pth",    Generator_Satelite,      optimizer_Generator,     LEARNING_RATE, DEVICE)
-        load_checkpoint(CHECKPOINT_DIR, "disc_admin.pth", Discriminator_Admisintative, optimizer_Discriminator, LEARNING_RATE, DEVICE)
-        load_checkpoint(CHECKPOINT_DIR, "disc_sat.pth",   Discriminator_Satelite,      optimizer_Discriminator, LEARNING_RATE, DEVICE)
+        load_checkpoint(CHECKPOINT_DIR, f"gen_admin_epoch{START_EPOCH}.pth",  Generator_Admisintative,     optimizer_Generator,     LEARNING_RATE, DEVICE)
+        load_checkpoint(CHECKPOINT_DIR, f"gen_sat_epoch{START_EPOCH}.pth",    Generator_Satelite,          optimizer_Generator,     LEARNING_RATE, DEVICE)
+        load_checkpoint(CHECKPOINT_DIR, f"disc_admin_epoch{START_EPOCH}.pth", Discriminator_Admisintative, optimizer_Discriminator, LEARNING_RATE, DEVICE)
+        load_checkpoint(CHECKPOINT_DIR, f"disc_sat_epoch{START_EPOCH}.pth",   Discriminator_Satelite,      optimizer_Discriminator, LEARNING_RATE, DEVICE)
     dataset     = MapDatasetUnpaired(root_dir=DATASET_ROOT, split="train", image_size=IMAGE_SIZE)
     val_dataset = MapDatasetUnpaired(root_dir=DATASET_ROOT, split="val",   image_size=IMAGE_SIZE)
     loader      = DataLoader(dataset,     batch_size=BATCH_SIZE, shuffle=True,  num_workers=NUM_WORKERS)
@@ -243,7 +244,7 @@ def main():
 
     history = {"d_admin": [], "d_sat": [], "g_admin": [], "g_sat": [], "cycle": [], "identity": []}
 
-    for epoch in range(NUM_EPOCHS):
+    for epoch in range(START_EPOCH, NUM_EPOCHS):
         tqdm.write(f"\nEpoch [{epoch+1}/{NUM_EPOCHS}]")
         d_admin, d_sat, g_admin, g_sat, cycle, identity = train_one_epoch(
             Discriminator_Admisintative, Discriminator_Satelite,
