@@ -39,6 +39,30 @@ class Discriminator(nn.Module):
         x = torch.cat([x, y], dim=1)
         x = self.initial(x)
         return self.model(x)
+
+
+class CycleDiscriminator(nn.Module):
+    """PatchGAN discriminator for CycleGAN — takes a single image (no paired input)."""
+    def __init__(self, in_channels=3, features=[64, 128, 256, 512]):
+        super().__init__()
+        self.initial = nn.Sequential(
+            nn.Conv2d(in_channels, features[0], kernel_size=4, stride=2, padding=1, padding_mode='reflect'),
+            nn.LeakyReLU(0.2)
+        )
+        layers = []
+        in_ch = features[0]
+        for idx, feature in enumerate(features[1:]):
+            stride = 1 if idx == len(features[1:]) - 1 else 2
+            layers.append(DiscriminatorCNNBlock(in_ch, feature, stride=stride))
+            in_ch = feature
+        layers.append(
+            nn.Conv2d(in_ch, 1, kernel_size=4, stride=1, padding=1, padding_mode='reflect')
+        )
+        self.model = nn.Sequential(*layers)
+
+    def forward(self, x):
+        x = self.initial(x)
+        return self.model(x)
     
 def test():
     x = torch.randn((1, 3, 256, 256))

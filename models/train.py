@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 from generator_model import Generator
 from discriminator_model import Discriminator
 from dataset import MapDataset
+from utils import save_checkpoint, load_checkpoint, seed_everything
 
 # ── Hyperparameters ────────────────────────────────────────────────────────────
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -21,12 +22,14 @@ else:
     print("Running on CPU")
 LEARNING_RATE = 2e-4
 BATCH_SIZE = 16
-NUM_EPOCHS = 100
+NUM_EPOCHS = 300
+LR_DECAY_EPOCH = 100        # start linearly decaying LR after this epoch
 L1_LAMBDA = 100          # weight for L1 loss (encourages output to match target)
 DATASET_ROOT = os.path.join(os.path.dirname(__file__), "..", "dataset")
 IMAGE_SIZE = 256
 NUM_WORKERS = 0  # Windows multiprocessing with DataLoader requires 0
 SAVE_MODEL = True
+LOAD_MODEL = False  # set True to resume training from a checkpoint
 CHECKPOINT_DIR = "checkpoints"
 SAMPLE_DIR = "samples"
 SAMPLE_EVERY = 10  # save sample images every N epochs
@@ -96,17 +99,11 @@ def train_one_epoch(generator, discriminator, loader, opt_gen, opt_disc, bce, l1
     return epoch_d_loss / num_batches, epoch_g_loss / num_batches
 
 
-def save_checkpoint(model, optimizer, filename):
-    os.makedirs(CHECKPOINT_DIR, exist_ok=True)
-    path = os.path.join(CHECKPOINT_DIR, filename)
-    torch.save({"state_dict": model.state_dict(), "optimizer": optimizer.state_dict()}, path)
-    print(f"Checkpoint saved → {path}")
-
-
-def plot_losses(d_losses, g_losses, save_path="loss_plot.png"):
+def plot_losses(d_losses, g_losses, val_g_losses, save_path="loss_plot.png"):
     plt.figure(figsize=(10, 5))
-    plt.plot(d_losses, label="Discriminator Loss", color="crimson")
-    plt.plot(g_losses, label="Generator Loss",     color="steelblue")
+    plt.plot(d_losses,     label="Discriminator Loss (train)", color="crimson")
+    plt.plot(g_losses,     label="Generator Loss (train)",     color="steelblue")
+    plt.plot(val_g_losses, label="Generator Loss (val)",       color="orange", linestyle="--")
     plt.xlabel("Epoch")
     plt.ylabel("Loss")
     plt.title("Training Losses")
@@ -114,6 +111,20 @@ def plot_losses(d_losses, g_losses, save_path="loss_plot.png"):
     plt.tight_layout()
     plt.savefig(save_path)
     plt.close()
+
+
+def compute_val_loss(generator, val_loader, l1):
+    """Compute average generator L1 loss on the validation set."""
+    generator.eval()
+    total_loss = 0.0
+    with torch.no_grad():
+        for satellite, admin in val_loader:
+            satellite = satellite.to(DEVICE)
+            admin     = admin.to(DEVICE)
+            fake_admin = generator(satellite)
+            total_loss += l1(fake_admin, admin).item()
+    generator.train()
+    return total_loss / len(val_loader)
 
 
 def save_samples(generator, val_loader, epoch, num_samples=4):
@@ -157,6 +168,20 @@ def main():
     opt_gen  = torch.optim.Adam(generator.parameters(),     lr=LEARNING_RATE, betas=(0.5, 0.999))
     opt_disc = torch.optim.Adam(discriminator.parameters(), lr=LEARNING_RATE, betas=(0.5, 0.999))
 
+    # ── LR Schedulers: hold LR until LR_DECAY_EPOCH, then linearly decay to 0 ─
+    def lr_lambda(epoch):
+        if epoch < LR_DECAY_EPOCH:
+            return 1.0
+        return max(0.0, 1.0 - (epoch - LR_DECAY_EPOCH) / (NUM_EPOCHS - LR_DECAY_EPOCH))
+
+    scheduler_gen  = torch.optim.lr_scheduler.LambdaLR(opt_gen,  lr_lambda)
+    scheduler_disc = torch.optim.lr_scheduler.LambdaLR(opt_disc, lr_lambda)
+
+    # ── Load checkpoints if resuming ───────────────────────────────────────────
+    if LOAD_MODEL:
+        load_checkpoint(CHECKPOINT_DIR, "generator.pth",     generator,     opt_gen,  LEARNING_RATE, DEVICE)
+        load_checkpoint(CHECKPOINT_DIR, "discriminator.pth", discriminator, opt_disc, LEARNING_RATE, DEVICE)
+
     # ── Loss functions ─────────────────────────────────────────────────────────
     bce = nn.BCEWithLogitsLoss()
     l1  = nn.L1Loss()
@@ -173,24 +198,40 @@ def main():
     scaler_disc = torch.amp.GradScaler(DEVICE, enabled=AMP_ENABLED)
 
     # ── Training loop ──────────────────────────────────────────────────────────
-    d_losses, g_losses = [], []
+    d_losses, g_losses, val_g_losses = [], [], []
+    best_val_loss = float("inf")
 
     for epoch in range(NUM_EPOCHS):
-        tqdm.write(f"\nEpoch [{epoch+1}/{NUM_EPOCHS}]")
+        tqdm.write(f"\nEpoch [{epoch+1}/{NUM_EPOCHS}]  LR: {scheduler_gen.get_last_lr()[0]:.6f}")
         generator.train()
         discriminator.train()
         d_loss, g_loss = train_one_epoch(generator, discriminator, train_loader, opt_gen, opt_disc, bce, l1, scaler_gen, scaler_disc)
 
+        # ── Step LR schedulers ─────────────────────────────────────────────────
+        scheduler_gen.step()
+        scheduler_disc.step()
+
+        # ── Validation loss ────────────────────────────────────────────────────
+        val_loss = compute_val_loss(generator, val_loader, l1)
+        tqdm.write(f"  Train G: {g_loss:.4f} | Val G: {val_loss:.4f}")
+
         d_losses.append(d_loss)
         g_losses.append(g_loss)
-        plot_losses(d_losses, g_losses)
+        val_g_losses.append(val_loss)
+        plot_losses(d_losses, g_losses, val_g_losses)
+
+        # ── Early stopping: save best model ────────────────────────────────────
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            save_checkpoint(generator, opt_gen, CHECKPOINT_DIR, "best_generator.pth")
+            tqdm.write(f"  ★ New best val loss: {best_val_loss:.4f} — saved best_generator.pth")
 
         if (epoch + 1) % SAMPLE_EVERY == 0:
             save_samples(generator, val_loader, epoch + 1)
 
         if SAVE_MODEL and (epoch + 1) % 10 == 0:
-            save_checkpoint(generator,     opt_gen,  f"generator_epoch{epoch+1}.pth")
-            save_checkpoint(discriminator, opt_disc, f"discriminator_epoch{epoch+1}.pth")
+            save_checkpoint(generator,     opt_gen,  CHECKPOINT_DIR, f"generator_epoch{epoch+1}.pth")
+            save_checkpoint(discriminator, opt_disc, CHECKPOINT_DIR, f"discriminator_epoch{epoch+1}.pth")
 
 
 if __name__ == "__main__":
