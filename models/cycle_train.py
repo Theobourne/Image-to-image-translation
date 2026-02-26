@@ -1,7 +1,6 @@
 import torch
 import sys
 import os
-os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -23,7 +22,7 @@ if torch.cuda.is_available():
 else:
     print("Running on CPU")
 LEARNING_RATE = 2e-4
-BATCH_SIZE = 2  # CycleGAN has 4 models in memory simultaneously — keep batch size small
+BATCH_SIZE = 4  # CycleGAN has 4 models in memory simultaneously — keep batch size small
 NUM_EPOCHS = 300
 LR_DECAY_EPOCH = 100        # start linearly decaying LR after this epoch
 L1_LAMBDA = 100          # weight for L1 loss (encourages output to match target)
