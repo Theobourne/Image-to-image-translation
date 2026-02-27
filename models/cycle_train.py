@@ -22,25 +22,25 @@ if torch.cuda.is_available():
 else:
     print("Running on CPU")
 LEARNING_RATE = 2e-4
-BATCH_SIZE = 4  # CycleGAN has 4 models in memory simultaneously — keep batch size small
+BATCH_SIZE = 2  # CycleGAN has 4 models in memory simultaneously — keep batch size small
 NUM_EPOCHS = 300
-LR_DECAY_EPOCH = 100        # start linearly decaying LR after this epoch
-L1_LAMBDA = 100          # weight for L1 loss (encourages output to match target)
-LAMBDA_IDENTITY = 0.5 * L1_LAMBDA  # identity loss weight — typically half of L1_LAMBDA
+LR_DECAY_EPOCH = 200        # hold LR for first 2/3 of training, then decay over final 1/3
+L1_LAMBDA = 10           # standard CycleGAN value — was 100 which over-suppressed adversarial signal
+LAMBDA_IDENTITY = 5      # standard CycleGAN value — half of L1_LAMBDA
 DATASET_ROOT   = os.path.join(os.path.dirname(__file__), "..", "dataset")
 OUTPUT_ROOT    = os.path.join(os.path.dirname(__file__), "..", "cycle_output")
 IMAGE_SIZE = 256
 NUM_WORKERS = 0  # Windows multiprocessing with DataLoader requires 0
 SAVE_MODEL = True
-LOAD_MODEL = True   # set True to resume training from a checkpoint
-START_EPOCH = 20    # set to the last completed epoch when resuming, 0 for fresh start
+LOAD_MODEL = False   # set True to resume training from a checkpoint
+START_EPOCH = 0   # set to the last completed epoch when resuming, 0 for fresh start
 CHECKPOINT_DIR = os.path.join(OUTPUT_ROOT, "checkpoints")
 SAMPLE_DIR     = os.path.join(OUTPUT_ROOT, "samples")
 LOSS_PLOT_PATH = os.path.join(OUTPUT_ROOT, "loss_plot.png")
 SAMPLE_EVERY = 10  # save sample images every N epochs
-LABEL_SMOOTHING = 0.9       # real label value — reduces discriminator overconfidence
-DISC_TRAIN_FREQ = 2         # train discriminator every N batches
-DISC_NOISE_STD  = 0.05      # std of Gaussian noise added to discriminator inputs
+LABEL_SMOOTHING = 1.0       # no smoothing — discriminator needs stronger real signal
+DISC_TRAIN_FREQ = 1         # train discriminator every batch — it needs to catch up
+DISC_NOISE_STD  = 0.0       # no noise — was making it too easy to fool discriminator
 # ──────────────────────────────────────────────────────────────────────────────
 
 def train_one_epoch(Discriminator_Admisintative, Discriminator_Satelite, Generator_Admisintative, Generator_Satelite, loader, optimizer_Discriminator, optimizer_Generator, L1, MSE, generator_scaler, discriminator_scaler):
@@ -79,6 +79,7 @@ def train_one_epoch(Discriminator_Admisintative, Discriminator_Satelite, Generat
         discriminator_scaler.scale(discriminator_loss).backward()
         discriminator_scaler.step(optimizer_Discriminator)
         discriminator_scaler.update()
+        torch.cuda.empty_cache()  # free fragmented memory before generator forward passes
         #Training the generators
         with torch.amp.autocast('cuda', enabled=AMP_ENABLED):
             #Recompute fake images for generator loss (can't reuse from above since they were detached for discriminator training):
